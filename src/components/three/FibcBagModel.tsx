@@ -6,13 +6,34 @@ import { useConfiguratorStore } from '@/store/configuratorStore';
 
 // --- GEOMETRY GENERATORS ---
 
-// Builds the organic puffed-out woven body with side bulges and wrinkles
-function buildBodyGeometry(p: { bagWidth: number; bagHeight: number; bagDepth: number; bodyThickness: number; cornerRadius: number }) {
-  const { bagWidth: width, bagHeight: height, bagDepth: depth, bodyThickness: bulge, cornerRadius: cornerBlend } = p;
-  
-  const geo = new THREE.BoxGeometry(width, height, depth, 24, 24, 24);
-  geo.translate(0, height / 2, 0); // shift geometry vertically to sit above origin
+// Builds the bag body geometry — shape depends on bag type:
+// Circular → smooth cylinder, U-Panel → bulgy box (0.09), Baffle Bag → flat box (0.0)
+function buildBodyGeometry(p: {
+  bagWidth: number; bagHeight: number; bagDepth: number;
+  bodyThickness: number; cornerRadius: number; isCircular: boolean;
+}) {
+  const { bagWidth: width, bagHeight: height, bagDepth: depth, bodyThickness: bulge, cornerRadius: cornerBlend, isCircular } = p;
 
+  if (isCircular) {
+    // Pure cylinder body for circular FIBC
+    const geo = new THREE.CylinderGeometry(width / 2, width / 2, height, 48, 16, false);
+    geo.translate(0, height / 2, 0);
+    const posAttr = geo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i);
+      const y = posAttr.getY(i);
+      const z = posAttr.getZ(i);
+      const angle = Math.atan2(z, x);
+      const ripple = Math.sin(y * 30 + angle * 3) * 0.003;
+      posAttr.setXYZ(i, x + Math.cos(angle) * ripple, y, z + Math.sin(angle) * ripple);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Box-based geometry for U-Panel and Baffle Bag
+  const geo = new THREE.BoxGeometry(width, height, depth, 24, 24, 24);
+  geo.translate(0, height / 2, 0);
   const posAttr = geo.attributes.position;
   const wHalf = width / 2;
   const dHalf = depth / 2;
@@ -21,23 +42,18 @@ function buildBodyGeometry(p: { bagWidth: number; bagHeight: number; bagDepth: n
     let x = posAttr.getX(i);
     let y = posAttr.getY(i);
     let z = posAttr.getZ(i);
-
     const h = y / height;
-    const bulgeFactor = Math.sin(h * Math.PI); // bulges in the vertical middle
-
+    const bulgeFactor = Math.sin(h * Math.PI);
     const onFrontBack = Math.abs(Math.abs(z) - dHalf) < 0.005;
     const onLeftRight = Math.abs(Math.abs(x) - wHalf) < 0.005;
-
     if (onFrontBack) {
       const sign = Math.sign(z);
-      const cosFactor = Math.cos((x / wHalf) * Math.PI / 2);
-      z += sign * bulge * bulgeFactor * cosFactor;
-      z += Math.sin(y * 40 + x * 20) * 0.0035; // wrinkle noise
+      z += sign * bulge * bulgeFactor * Math.cos((x / wHalf) * Math.PI / 2);
+      if (bulge > 0) z += Math.sin(y * 40 + x * 20) * 0.003;
     } else if (onLeftRight) {
       const sign = Math.sign(x);
-      const cosFactor = Math.cos((z / dHalf) * Math.PI / 2);
-      x += sign * bulge * bulgeFactor * cosFactor;
-      x += Math.sin(y * 40 + z * 20) * 0.0035; // wrinkle noise
+      x += sign * bulge * bulgeFactor * Math.cos((z / dHalf) * Math.PI / 2);
+      if (bulge > 0) x += Math.sin(y * 40 + z * 20) * 0.003;
     } else {
       const onCap = (y < 0.005 || y > height - 0.005);
       if (!onCap) {
@@ -46,7 +62,6 @@ function buildBodyGeometry(p: { bagWidth: number; bagHeight: number; bagDepth: n
         z += Math.sin(angle) * cornerBlend * bulgeFactor;
       }
     }
-
     posAttr.setXYZ(i, x, y, z);
   }
   geo.computeVertexNormals();
@@ -122,7 +137,7 @@ interface CameraControllerProps {
 const CameraController: React.FC<CameraControllerProps> = ({ controlsRef }) => {
   const { viewportAngle, zoomLevel, autoRotate, resetCameraTrigger } = useConfiguratorStore();
   const { camera } = useThree();
-  
+
   const targetPos = useRef(new THREE.Vector3(0, 0, 5));
   const tempPos = new THREE.Vector3();
 
@@ -215,7 +230,7 @@ const Marker: React.FC<MarkerProps> = ({ num, componentId, position }) => {
 export const FibcBagModel: React.FC = () => {
   const bagRef = useRef<THREE.Group>(null);
   const controlsRef = useRef<any>(null);
-  
+
   const {
     bagType,
     dimensions,
@@ -381,37 +396,29 @@ export const FibcBagModel: React.FC = () => {
 
   // --- GEOMETRIES (Rebuilt when configurations change) ---
 
+  const isCircularBag = bagType === 'Circular';
+  const isBaffleBag = bagType === 'Baffle Bag';
+
   const bodyGeo = useMemo(() => {
     return buildBodyGeometry({
       bagWidth,
       bagHeight,
       bagDepth,
-      bodyThickness: 0.08,
-      cornerRadius: bagType === 'Circular' ? 0.08 : 0.04,
+      bodyThickness: isBaffleBag ? 0.0 : 0.09,
+      cornerRadius: 0.04,
+      isCircular: isCircularBag,
     });
   }, [bagWidth, bagHeight, bagDepth, bagType]);
 
   const activeSeams = useMemo(() => {
-    if (bagType === 'Circular') return [];
-    if (bagType === 'U-Panel') {
-      return [
-        { x: -1, z: 1 },
-        { x: 1, z: -1 },
-      ];
-    }
-    return [
-      { x: -1, z: -1 },
-      { x: 1, z: -1 },
-      { x: -1, z: 1 },
-      { x: 1, z: 1 },
-    ];
+    if (isCircularBag) return [];
+    if (bagType === 'U-Panel') return [{ x: -1, z: 1 }, { x: 1, z: -1 }];
+    // Baffle Bag or default — 4 seams
+    return [{ x: -1, z: -1 }, { x: 1, z: -1 }, { x: -1, z: 1 }, { x: 1, z: 1 }];
   }, [bagType]);
 
   const duffelGeo = useMemo(() => {
-    return buildDuffelGeometry({
-      bagWidth,
-      topOpeningWidth: 0.15,
-    });
+    return buildDuffelGeometry({ bagWidth, topOpeningWidth: 0.15 });
   }, [bagWidth]);
 
   const spoutGeo = useMemo(() => {
@@ -419,23 +426,44 @@ export const FibcBagModel: React.FC = () => {
   }, [spoutDiameter, spoutLength]);
 
   const bottomPanelGeo = useMemo(() => {
+    if (isCircularBag) {
+      const geo = new THREE.CylinderGeometry(bagWidth / 2 * 0.99, bagWidth / 2 * 0.99, 0.012, 48);
+      geo.translate(0, -0.006, 0);
+      return geo;
+    }
     return new THREE.BoxGeometry(bagWidth * 0.99, 0.01, bagDepth * 0.99);
-  }, [bagWidth, bagDepth]);
+  }, [bagWidth, bagDepth, bagType]);
+
+  const strapOffset = useMemo(() => {
+    // For circular bags: loops attach at exactly the cylinder rim at 45° positions
+    const loopTube = loopWidth / 200; // torus tube radius
+    if (isCircularBag) {
+      // Place loop center on the cylinder surface (bagWidth/2) so the bottom of the arc touches the rim
+      const rimR = bagWidth / 2;
+      // Offset outward by loopTube so tube sits on surface, not inside
+      const attachR = rimR + loopTube;
+      const angles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+      return angles.map((a, i) => ({
+        name: ['FL','FR','BL','BR'][i],
+        x: Math.cos(a) * attachR,
+        z: Math.sin(a) * attachR,
+        angle: a,
+      }));
+    }
+    // Square bags: corner placement
+    const hx = bagWidth * 0.43;
+    const hz = bagDepth * 0.43;
+    return [
+      { name: "FL", x: -hx, z:  hz, angle: Math.atan2(-hx, hz) },
+      { name: "FR", x:  hx, z:  hz, angle: Math.atan2( hx, hz) },
+      { name: "BL", x: -hx, z: -hz, angle: Math.atan2(-hx, -hz) },
+      { name: "BR", x:  hx, z: -hz, angle: Math.atan2( hx, -hz) },
+    ];
+  }, [bagWidth, bagDepth, bagType, loopLength, loopWidth]);
 
   const strapGeo = useMemo(() => {
     return new THREE.TorusGeometry(loopLength / 100, loopWidth / 200, 12, 32, Math.PI * 1.95);
   }, [loopLength, loopWidth]);
-
-  const strapOffset = useMemo(() => {
-    const hx = bagWidth * 0.43;
-    const hz = bagDepth * 0.43;
-    return [
-      { name: "FL", x: -hx, z:  hz },
-      { name: "FR", x:  hx, z:  hz },
-      { name: "BL", x: -hx, z: -hz },
-      { name: "BR", x:  hx, z: -hz },
-    ];
-  }, [bagWidth, bagDepth]);
 
   const topHeightScale = topHeight / 90;
   const spoutLengthScale = spoutLength / 46;
@@ -443,14 +471,20 @@ export const FibcBagModel: React.FC = () => {
   // Highlights state helper
   const isHighlighted = (componentId: number) => hoveredComponent === componentId;
 
-  // Coordinates
-  const pouchX = bagWidth / 2 + 0.005;
-  const labelZ = bagDepth / 2 + 0.005;
+  // Coordinates — push beyond bag surface so accessories are clearly visible.
+  // U-Panel bodyThickness=0.09 means faces bulge 0.09 units outward at midpoint,
+  // so we need offset > 0.09 (use 0.14 for safety margin).
+  // Circular cylinder has no bulge, 0.06 clearance is enough.
+  const boxOffset = 0.14;
+  const surfaceOffsetZ = bagType === 'Circular' ? bagWidth / 2 + 0.06 : bagDepth / 2 + boxOffset;
+  const surfaceOffsetX = bagWidth / 2 + boxOffset;
+  const pouchX = surfaceOffsetX;
+  const labelZ = surfaceOffsetZ;
 
   return (
     <group ref={bagRef}>
       <CameraController controlsRef={controlsRef} />
-      
+
       {/* Native Scene OrbitControls */}
       <OrbitControls
         ref={controlsRef}
@@ -461,11 +495,11 @@ export const FibcBagModel: React.FC = () => {
 
       {/* Bag parent group centered vertically around origin */}
       <group position={[0, -(bagHeight / 2), 0]}>
-        
+
         {/* 1. Main Bag Body */}
-        <mesh 
-          geometry={bodyGeo} 
-          castShadow 
+        <mesh
+          geometry={bodyGeo}
+          castShadow
           receiveShadow
         >
           <meshStandardMaterial
@@ -481,8 +515,8 @@ export const FibcBagModel: React.FC = () => {
         </mesh>
 
         {/* 2. Flat Bottom Panel */}
-        <mesh 
-          geometry={bottomPanelGeo} 
+        <mesh
+          geometry={bottomPanelGeo}
           position={[0, -0.005, 0]}
           receiveShadow
         >
@@ -530,9 +564,9 @@ export const FibcBagModel: React.FC = () => {
             {/* Upper string loop */}
             <mesh position={[0, bagHeight + 0.32, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
               <torusGeometry args={[0.155, 0.012, 8, 32]} />
-              <meshStandardMaterial 
-                color="#e7e2d4" 
-                roughness={0.85} 
+              <meshStandardMaterial
+                color="#e7e2d4"
+                roughness={0.85}
                 emissive={isHighlighted(3) ? '#ff8a3d' : '#000000'}
                 emissiveIntensity={isHighlighted(3) ? 0.35 : 0}
               />
@@ -540,9 +574,9 @@ export const FibcBagModel: React.FC = () => {
             {/* Lower string loop */}
             <mesh position={[0, bagHeight + 0.25, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
               <torusGeometry args={[0.18, 0.012, 8, 32]} />
-              <meshStandardMaterial 
-                color="#e7e2d4" 
-                roughness={0.85} 
+              <meshStandardMaterial
+                color="#e7e2d4"
+                roughness={0.85}
                 emissive={isHighlighted(3) ? '#ff8a3d' : '#000000'}
                 emissiveIntensity={isHighlighted(3) ? 0.35 : 0}
               />
@@ -574,18 +608,18 @@ export const FibcBagModel: React.FC = () => {
           <group scale={[1, spoutLengthScale, 1]}>
             <mesh position={[0, -0.08, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
               <torusGeometry args={[spoutDiameter / 200 + 0.005, 0.012, 8, 32]} />
-              <meshStandardMaterial 
-                color="#e7e2d4" 
-                roughness={0.85} 
+              <meshStandardMaterial
+                color="#e7e2d4"
+                roughness={0.85}
                 emissive={isHighlighted(6) ? '#ff8a3d' : '#000000'}
                 emissiveIntensity={isHighlighted(6) ? 0.35 : 0}
               />
             </mesh>
             <mesh position={[0, -0.22, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
               <torusGeometry args={[spoutDiameter / 200 + 0.005, 0.012, 8, 32]} />
-              <meshStandardMaterial 
-                color="#e7e2d4" 
-                roughness={0.85} 
+              <meshStandardMaterial
+                color="#e7e2d4"
+                roughness={0.85}
                 emissive={isHighlighted(6) ? '#ff8a3d' : '#000000'}
                 emissiveIntensity={isHighlighted(6) ? 0.35 : 0}
               />
@@ -594,12 +628,12 @@ export const FibcBagModel: React.FC = () => {
         )}
 
         {/* 8. Four Corner Lifting Loops */}
-        {strapOffset.map(({ name, x, z }) => (
+        {strapOffset.map(({ name, x, z, angle }) => (
           <mesh
             key={name}
             geometry={strapGeo}
             position={[x, bagHeight, z]}
-            rotation={[0, Math.atan2(x, z), 0]}
+            rotation={[0, angle, 0]}
             scale={[1.1, 1.5, 0.15]}
             castShadow
           >
@@ -619,9 +653,9 @@ export const FibcBagModel: React.FC = () => {
             {/* Pouch back backing (fabric) */}
             <mesh position={[0, 0, -0.003]}>
               <planeGeometry args={[0.26, 0.34]} />
-              <meshStandardMaterial 
-                color={activeFabricColorDark} 
-                roughness={0.9} 
+              <meshStandardMaterial
+                color={activeFabricColorDark}
+                roughness={0.9}
                 emissive={isHighlighted(8) ? '#ff8a3d' : '#000000'}
                 emissiveIntensity={isHighlighted(8) ? 0.35 : 0}
               />
@@ -629,7 +663,7 @@ export const FibcBagModel: React.FC = () => {
             {/* Pouch clear film sheet */}
             <mesh>
               <planeGeometry args={[0.24, 0.32]} />
-              <meshPhysicalMaterial 
+              <meshPhysicalMaterial
                 color="#dfeaf5"
                 map={documentTexture}
                 roughness={0.25}
@@ -647,16 +681,16 @@ export const FibcBagModel: React.FC = () => {
 
         {/* 10. Handling Instructions Label */}
         {handlingLabel !== 'None' && (
-          <mesh 
-            position={[0, bagHeight * 0.5, labelZ]} 
+          <mesh
+            position={[0, bagHeight * 0.5, labelZ]}
             rotation={[0, 0, 0]}
             castShadow
           >
             <planeGeometry args={[0.38, 0.28]} />
-            <meshStandardMaterial 
-              map={labelTexture} 
-              roughness={0.55} 
-              metalness={0.0} 
+            <meshStandardMaterial
+              map={labelTexture}
+              roughness={0.55}
+              metalness={0.0}
               side={THREE.DoubleSide}
               emissive={isHighlighted(7) ? '#ff8a3d' : '#000000'}
               emissiveIntensity={isHighlighted(7) ? 0.35 : 0}
@@ -672,18 +706,17 @@ export const FibcBagModel: React.FC = () => {
         <Marker num={3} componentId={3} position={[bagWidth * 0.43, bagHeight + 0.3, bagDepth * 0.43]} />
         <Marker num={4} componentId={4} position={[-bagWidth / 2 - 0.05, bagHeight * 0.5, bagDepth / 2 + 0.05]} />
         {documentPouch !== 'None' && (
-          <Marker num={5} componentId={8} position={[pouchX + 0.05, bagHeight * 0.57, 0.15]} />
+          <Marker num={8} componentId={8} position={[pouchX + 0.05, bagHeight * 0.57, 0.15]} />
         )}
         {quickSelections.bottomType === 'Discharge Spout' && (
           <>
-            <Marker num={6} componentId={5} position={[0, -spoutLength / 200, spoutDiameter / 200 + 0.05]} />
+            <Marker num={5} componentId={5} position={[0, -spoutLength / 200, spoutDiameter / 200 + 0.05]} />
             <Marker num={6} componentId={6} position={[spoutDiameter / 200 + 0.05, -0.15 * spoutLengthScale, spoutDiameter / 200]} />
           </>
         )}
         {handlingLabel !== 'None' && (
           <Marker num={7} componentId={7} position={[0.2, bagHeight * 0.5 - 0.05, labelZ + 0.02]} />
         )}
-
       </group>
     </group>
   );

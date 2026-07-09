@@ -31,7 +31,7 @@ export interface ConfiguratorState {
   qtyPerPallet: number;
   qtyPerBale: number;
   quickSelections: QuickSelections;
-  
+
   // Step 2: Top Configuration
   topHeight: number;
   tieTapeType: string;
@@ -74,7 +74,7 @@ export interface ConfiguratorState {
   isFullscreen: boolean;
   hoveredComponent: number | null; // 1 to 8, or null
   resetCameraTrigger: number; // Counter trigger for view resetting
-  
+
   // Actions
   setActiveStep: (step: number) => void;
   setBagType: (type: string) => void;
@@ -88,7 +88,7 @@ export interface ConfiguratorState {
   setQtyPerPallet: (qty: number) => void;
   setQtyPerBale: (qty: number) => void;
   setQuickSelection: (key: keyof QuickSelections, value: string) => void;
-  
+
   // Step 2 Setters
   setTopHeight: (height: number) => void;
   setTieTapeType: (type: string) => void;
@@ -154,7 +154,7 @@ const initialQuickSelections: QuickSelections = {
 
 const initialState = {
   activeStep: 1,
-  bagType: 'FIBC (Jumbo Bag)',
+  bagType: 'Circular',
   productionLine: 'Circular',
   bagCategory: 'Standard',
   dimensions: initialDimensions,
@@ -165,7 +165,7 @@ const initialState = {
   qtyPerPallet: 200,
   qtyPerBale: 50,
   quickSelections: initialQuickSelections,
-  
+
   // Step 2: Top Configuration
   topHeight: 90,
   tieTapeType: '1/2" PP Tape',

@@ -52,13 +52,13 @@ export const SpecsPanel: React.FC = () => {
 
   return (
     <div className="flex flex-col h-full overflow-y-auto pr-1.5 select-none space-y-4">
-      
+
       {/* 1. COMPONENT INDEX CARD */}
       <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm space-y-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-700">
           Component Index
         </h3>
-        
+
         {/* Index Items List */}
         <div className="space-y-2">
           {componentIndex.map((item) => {
@@ -68,24 +68,22 @@ export const SpecsPanel: React.FC = () => {
                 key={item.id}
                 onMouseEnter={() => setHoveredComponent(item.id)}
                 onMouseLeave={() => setHoveredComponent(null)}
-                className={`flex items-center justify-between py-1.5 px-2 rounded-xl transition-all duration-200 group border cursor-default ${
-                  isHovered
+                className={`flex items-center justify-between py-1.5 px-2 rounded-xl transition-all duration-200 group border cursor-default ${isHovered
                     ? 'bg-indigo-50/70 border-indigo-200/40 shadow-sm'
                     : 'border-transparent'
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-3">
                   {/* Number Badge */}
                   <div
-                    className={`w-5.5 h-5.5 rounded-full border text-[10px] flex items-center justify-center font-mono font-bold transition-colors ${
-                      isHovered
+                    className={`w-5.5 h-5.5 rounded-full border text-[10px] flex items-center justify-center font-mono font-bold transition-colors ${isHovered
                         ? 'bg-indigo-600 border-indigo-650 text-white shadow-sm'
                         : 'border-slate-200 bg-indigo-50/20 text-indigo-700/90'
-                    }`}
+                      }`}
                   >
                     {item.labelNum}
                   </div>
-                  
+
                   {/* Name & Description */}
                   <div className="flex flex-col">
                     <span className="text-xs font-bold text-slate-800">{item.name}</span>
