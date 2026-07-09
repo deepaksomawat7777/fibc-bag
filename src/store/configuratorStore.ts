@@ -202,7 +202,7 @@ const initialState = {
   palletWrapping: 'Stretch Wrap',
 
   // Viewport & Interactivity
-  viewportAngle: 'front' as const,
+  viewportAngle: 'rotate3d' as const,
   autoRotate: false,
   zoomLevel: 1,
   isFullscreen: false,
